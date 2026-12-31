@@ -127,7 +127,7 @@
       left: 16px;
       right: 16px;
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 8px;
       pointer-events: none;
     }
@@ -193,6 +193,50 @@
     .boost-banner.visible {
       opacity: 1;
       transform: translate(-50%, 0);
+    }
+
+    .boss-hud {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      width: min(420px, 70%);
+      padding: 9px 12px;
+      border: 1px solid rgba(255, 107, 122, 0.45);
+      border-radius: 8px;
+      background: rgba(30, 5, 15, 0.82);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .boss-hud.hidden {
+      display: none;
+    }
+
+    .boss-hud-label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 6px;
+      color: #ff9aa5;
+      font-size: 0.65rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .boss-track {
+      height: 7px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .boss-health {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #ff4f6d, #ffb06b);
+      transition: width 120ms linear;
     }
 
     .overlay {
@@ -339,15 +383,21 @@
       </canvas>
       <div class="hud" aria-live="polite">
         <div class="hud-item"><span>Score</span><strong id="score">000000</strong></div>
+        <div class="hud-item"><span>Étoiles</span><strong id="starCount">0 / 50</strong></div>
         <div class="hud-item"><span>Vies</span><strong id="lives">◆ ◆ ◆</strong></div>
+        <div class="hud-item"><span>Vaisseau</span><strong id="shipLevel">Niv. 0 · x1</strong></div>
         <div class="hud-item"><span>Vitesse</span><strong id="speed">x1</strong></div>
         <div class="hud-item"><span>Record</span><strong id="best">000000</strong></div>
       </div>
       <div class="boost-banner" id="boostBanner">Survitesse x2 · 10,0 s</div>
+      <div class="boss-hud hidden" id="bossHud">
+        <div class="boss-hud-label"><span>Boss spatial</span><strong id="bossHealthText">100 %</strong></div>
+        <div class="boss-track"><div class="boss-health" id="bossHealth"></div></div>
+      </div>
       <div class="overlay" id="overlay">
         <div class="overlay-card">
           <h2 id="overlayTitle">Prêt pour le décollage ?</h2>
-          <p id="overlayText">Attrape les étoiles pour marquer des points. Les étoiles orange activent une survitesse x2 pendant 10 secondes. Tes tirs détruisent les astéroïdes gris, jamais ceux qui sont rouges.</p>
+          <p id="overlayText">Attrape les étoiles pour marquer des points. Tous les 10 étoiles, ton vaisseau change de couleur, grossit et double ses dégâts. À 50 étoiles, un boss arrivera : il faudra le détruire. Les étoiles orange activent une survitesse x2 pendant 10 secondes.</p>
           <button class="primary-button" id="overlayButton" type="button">Lancer la mission</button>
         </div>
       </div>
@@ -370,9 +420,14 @@
       const tau = Math.PI * 2;
       const ui = {
         score: document.getElementById('score'),
+        starCount: document.getElementById('starCount'),
         lives: document.getElementById('lives'),
+        shipLevel: document.getElementById('shipLevel'),
         speed: document.getElementById('speed'),
         best: document.getElementById('best'),
+        boss: document.getElementById('bossHud'),
+        bossHealth: document.getElementById('bossHealth'),
+        bossHealthText: document.getElementById('bossHealthText'),
         pause: document.getElementById('pauseButton'),
         overlay: document.getElementById('overlay'),
         overlayTitle: document.getElementById('overlayTitle'),
@@ -386,6 +441,14 @@
       const random = (min, max) => min + Math.random() * (max - min);
       const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
       const formatScore = value => String(value).padStart(6, '0');
+      const shipPalettes = [
+        { wingDark: '#34445b', wing: '#b7c8d8', wingLight: '#e2edf5', bodyDark: '#526279', body: '#e5edf2', bodyLight: '#ffffff', bodyMid: '#9aacbc', accent: '#1b9ab5', glow: '#4bdcff', flame: '#55dfff', flameEnd: 'rgba(50, 105, 255, 0)', panel: 'rgba(30, 50, 75, 0.65)' },
+        { wingDark: '#293b68', wing: '#79a9e8', wingLight: '#d4e5ff', bodyDark: '#3e4c85', body: '#c5d5ff', bodyLight: '#f0f4ff', bodyMid: '#7889c4', accent: '#7569e8', glow: '#8b7cff', flame: '#a78bfa', flameEnd: 'rgba(117, 80, 255, 0)', panel: 'rgba( 40,  60, 120, 0.65)' },
+        { wingDark: '#76502d', wing: '#e5b85c', wingLight: '#fff0c2', bodyDark: '#8b5a35', body: '#f5d58a', bodyLight: '#fff7d6', bodyMid: '#c58b4c', accent: '#e86f51', glow: '#ffb347', flame: '#ffd166', flameEnd: 'rgba(255, 120,  40, 0)', panel: 'rgba(110, 70, 35, 0.65)' },
+        { wingDark: '#28644f', wing: '#79c98b', wingLight: '#e2ffd9', bodyDark: '#347a62', body: '#b9f2c5', bodyLight: '#f0fff0', bodyMid: '#65b77e', accent: '#2cb67a', glow: '#62f5a5', flame: '#8cffb0', flameEnd: 'rgba( 40, 220, 140, 0)', panel: 'rgba( 30, 100, 75, 0.65)' },
+        { wingDark: '#71354f', wing: '#d78bb8', wingLight: '#ffe0ef', bodyDark: '#8e416c', body: '#f2b4d4', bodyLight: '#fff0f8', bodyMid: '#c66b9e', accent: '#c44788', glow: '#ff70c6', flame: '#ff9bd8', flameEnd: 'rgba(255, 80, 170, 0)', panel: 'rgba(110, 45, 85, 0.65)' },
+        { wingDark: '#453b78', wing: '#9b8bd4', wingLight: '#e6e0ff', bodyDark: '#574a91', body: '#c9bdf5', bodyLight: '#f4f0ff', bodyMid: '#8875c4', accent: '#7655d6', glow: '#b49aff', flame: '#c7b5ff', flameEnd: 'rgba(140, 100, 255, 0)', panel: 'rgba(70, 55, 120, 0.65)' }
+      ];
 
       let bestScore = 0;
       try {
@@ -396,6 +459,8 @@
 
       let state = 'menu';
       let score = 0;
+      let starsCollected = 0;
+      let shipTier = 0;
       let lives = 3;
       let gameTime = 0;
       let boostRemaining = 0;
@@ -410,12 +475,15 @@
       let asteroids = [];
       let stars = [];
       let bullets = [];
+      let enemyBullets = [];
+      let boss = null;
+      let bossDefeated = false;
       let particles = [];
       let floaters = [];
       let backgroundStars = [];
       const keys = new Set();
       const pointer = { active: false, down: false, x: width / 2, y: height - 100 };
-      const ship = { x: width / 2, y: height - 100, radius: 25, tilt: 0 };
+      const ship = { x: width / 2, y: height - 100, radius: 25, scale: 1, damage: 1, tilt: 0 };
 
       function makeBackground() {
         backgroundStars = Array.from({ length: 150 }, () => ({
@@ -429,6 +497,8 @@
 
       function resetGame() {
         score = 0;
+        starsCollected = 0;
+        shipTier = 0;
         lives = 3;
         gameTime = 0;
         boostRemaining = 0;
@@ -441,10 +511,16 @@
         asteroids = [];
         stars = [];
         bullets = [];
+        enemyBullets = [];
+        boss = null;
+        bossDefeated = false;
         particles = [];
         floaters = [];
         ship.x = width / 2;
         ship.y = height - 100;
+        ship.radius = 25;
+        ship.scale = 1;
+        ship.damage = 1;
         ship.tilt = 0;
         pointer.active = false;
         pointer.down = false;
@@ -469,22 +545,37 @@
         ui.overlay.classList.remove('hidden');
       }
 
-      function endGame() {
-        state = 'gameover';
+      function saveBestScore() {
+        if (score <= bestScore) return;
+        bestScore = score;
+        try {
+          localStorage.setItem('starfall-best', String(bestScore));
+        } catch (error) {
+          bestScore = score;
+        }
+      }
+
+      function finishGame(won) {
+        state = won ? 'victory' : 'gameover';
         pointer.down = false;
         fireHeld = false;
         keys.clear();
-        if (score > bestScore) {
-          bestScore = score;
-          try {
-            localStorage.setItem('starfall-best', String(bestScore));
-          } catch (error) {
-            bestScore = score;
-          }
-        }
+        saveBestScore();
         ui.pause.disabled = true;
-        showOverlay('Vaisseau perdu', `Score final : ${formatScore(score)}. Les météorites s’accélèrent à chaque mission.`, 'Rejouer');
+        const title = won ? 'Boss détruit !' : 'Vaisseau perdu';
+        const text = won
+          ? `Mission accomplie avec ${starsCollected} étoiles et ${formatScore(score)} points.`
+          : `Score final : ${formatScore(score)}. Les météorites s’accélèrent à chaque mission.`;
+        showOverlay(title, text, 'Rejouer');
         updateHUD();
+      }
+
+      function endGame() {
+        finishGame(false);
+      }
+
+      function winGame() {
+        finishGame(true);
       }
 
       function togglePause() {
@@ -505,15 +596,21 @@
 
       function updateHUD() {
         ui.score.textContent = formatScore(score);
-        ui.lives.textContent = lives > 0 ? Array(lives).fill('◆').join(' ') : '◆ ◇ ◇';
-        if (lives === 2) ui.lives.textContent = '◆ ◆ ◇';
-        if (lives === 1) ui.lives.textContent = '◆ ◇ ◇';
-        if (lives === 0) ui.lives.textContent = '◇ ◇ ◇';
+        ui.starCount.textContent = `${Math.min(starsCollected, 50)} / 50`;
+        ui.shipLevel.textContent = `Niv. ${shipTier} · x${ship.damage}`;
+        ui.lives.textContent = Array.from({ length: 3 }, (_, index) => index < lives ? '◆' : '◇').join(' ');
         ui.speed.textContent = `x${worldSpeed}`;
         ui.best.textContent = formatScore(bestScore);
         const boosting = boostRemaining > 0 && state === 'playing';
         ui.boost.classList.toggle('visible', boosting);
         ui.boost.textContent = `Survitesse x2 · ${boostRemaining.toFixed(1).replace('.', ',')} s`;
+        const bossActive = Boolean(boss) && state === 'playing';
+        ui.boss.classList.toggle('hidden', !bossActive);
+        if (boss) {
+          const percentage = clamp(boss.health / boss.maxHealth * 100, 0, 100);
+          ui.bossHealth.style.width = `${percentage}%`;
+          ui.bossHealthText.textContent = `${Math.ceil(percentage)} %`;
+        }
       }
 
       function spawnAsteroid() {
@@ -563,21 +660,120 @@
         });
       }
 
+      function applyShipUpgrade() {
+        const nextTier = Math.min(5, Math.floor(starsCollected / 10));
+        if (nextTier <= shipTier) return;
+        shipTier = nextTier;
+        ship.radius = 25 + shipTier * 2;
+        ship.scale = ship.radius / 25;
+        ship.damage = 2 ** shipTier;
+        const palette = shipPalettes[shipTier];
+        addFloater(ship.x, ship.y - 65 * ship.scale, `NIVEAU ${shipTier} · TIR x${ship.damage}`, palette.glow);
+        burst(ship.x, ship.y, palette.glow, 28, 220);
+      }
+
+      function spawnBoss() {
+        const maxHealth = 320;
+        boss = {
+          x: width / 2,
+          y: 150,
+          radius: 72,
+          health: maxHealth,
+          maxHealth,
+          direction: 1,
+          speed: 95,
+          fireTimer: 1.1,
+          rotation: 0,
+          flash: 0
+        };
+        asteroids = [];
+        stars = [];
+        enemyBullets = [];
+        asteroidTimer = 999;
+        starTimer = 999;
+        addFloater(width / 2, 240, 'BOSS ARRIVE', '#ff7b8a');
+        updateHUD();
+      }
+
       function shoot() {
         if (state !== 'playing' || shotTimer > 0) return;
+        const palette = shipPalettes[shipTier];
+        const muzzleOffset = 39 * ship.scale;
         shotTimer = 0.16;
-        bullets.push({ x: ship.x, y: ship.y - 39, vx: 0, vy: -720, radius: 4, life: 1.4 });
+        bullets.push({
+          x: ship.x,
+          y: ship.y - muzzleOffset,
+          vx: 0,
+          vy: -720,
+          radius: 4 + shipTier * 0.5,
+          damage: ship.damage,
+          color: palette.glow,
+          life: 1.4
+        });
         for (let i = 0; i < 3; i += 1) {
           particles.push({
             x: ship.x + random(-4, 4),
-            y: ship.y - 38,
+            y: ship.y - muzzleOffset,
             vx: random(-35, 35),
             vy: random(-80, -25),
             life: 0.18,
             maxLife: 0.18,
             size: random(1, 2.5),
-            color: '#a6eaff'
+            color: palette.glow
           });
+        }
+      }
+
+      function spawnBossBullet() {
+        if (!boss) return;
+        const angle = Math.atan2(ship.y - boss.y, ship.x - boss.x);
+        const speed = 230;
+        enemyBullets.push({
+          x: boss.x,
+          y: boss.y + 45,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: 7,
+          life: 5
+        });
+        burst(boss.x, boss.y + 45, '#ff7b8a', 8, 90);
+      }
+
+      function updateBoss(dt) {
+        if (!boss) return;
+        boss.x += boss.direction * boss.speed * worldSpeed * dt;
+        if (boss.x < 120 || boss.x > width - 120) {
+          boss.direction *= -1;
+          boss.x = clamp(boss.x, 120, width - 120);
+        }
+        boss.y = 145 + Math.sin(gameTime * 1.7) * 24;
+        boss.rotation += dt * 0.35;
+        boss.flash = Math.max(0, boss.flash - dt);
+        boss.fireTimer -= dt * worldSpeed;
+        if (boss.fireTimer <= 0) {
+          spawnBossBullet();
+          boss.fireTimer = 0.72;
+        }
+      }
+
+      function updateEnemyBullets(dt) {
+        for (let i = enemyBullets.length - 1; i >= 0; i -= 1) {
+          const bullet = enemyBullets[i];
+          bullet.x += bullet.vx * worldSpeed * dt;
+          bullet.y += bullet.vy * worldSpeed * dt;
+          bullet.life -= dt;
+          if (bullet.life <= 0 || bullet.x < -30 || bullet.x > width + 30 || bullet.y < -30 || bullet.y > height + 30) {
+            enemyBullets.splice(i, 1);
+            continue;
+          }
+          if (invulnerability <= 0 && distance(ship, bullet) < ship.radius + bullet.radius) {
+            enemyBullets.splice(i, 1);
+            loseLife(-1);
+            if (state !== 'playing') return;
+          }
+        }
+        if (boss && invulnerability <= 0 && distance(ship, boss) < ship.radius + boss.radius * 0.72) {
+          loseLife(-1);
         }
       }
 
@@ -622,6 +818,8 @@
       function collectStar(index) {
         const star = stars[index];
         stars.splice(index, 1);
+        starsCollected += 1;
+        applyShipUpgrade();
         if (star.orange) {
           score += 250;
           boostRemaining = 10;
@@ -632,6 +830,7 @@
           addFloater(star.x, star.y, '+100', '#b8f2ff');
           burst(star.x, star.y, star.palette[1], 14, 120);
         }
+        if (starsCollected >= 50 && !boss && !bossDefeated) spawnBoss();
         updateHUD();
       }
 
@@ -659,8 +858,9 @@
           ship.x += directionX / length * 330 * dt;
           ship.y += directionY / length * 330 * dt;
         }
-        ship.x = clamp(ship.x,  32, width - 32);
-        ship.y = clamp(ship.y, 58, height -  32);
+        const margin = ship.radius + 8;
+        ship.x = clamp(ship.x, margin, width - margin);
+        ship.y = clamp(ship.y, ship.radius + 30, height - ship.radius - 8);
         const targetTilt = clamp(directionX * 0.22, -0.22, 0.22);
         ship.tilt += (targetTilt - ship.tilt) * Math.min(1, dt * 12);
       }
@@ -679,15 +879,17 @@
         updateShip(dt);
         if (keys.has(' ') || pointer.down || fireHeld) shoot();
 
-        asteroidTimer -= dt * worldSpeed * difficulty;
-        if (asteroidTimer <= 0) {
-          spawnAsteroid();
-          asteroidTimer = random(0.62, 0.98);
-        }
-        starTimer -= dt * worldSpeed;
-        if (starTimer <= 0) {
-          spawnStar();
-          starTimer = random(0.9, 1.35);
+        if (!boss) {
+          asteroidTimer -= dt * worldSpeed * difficulty;
+          if (asteroidTimer <= 0) {
+            spawnAsteroid();
+            asteroidTimer = random(0.62, 0.98);
+          }
+          starTimer -= dt * worldSpeed;
+          if (starTimer <= 0) {
+            spawnStar();
+            starTimer = random(0.9, 1.35);
+          }
         }
 
         for (let i = bullets.length - 1; i >= 0; i -= 1) {
@@ -717,8 +919,28 @@
           if (star.y - star.radius > height + 35) stars.splice(i, 1);
         }
 
+        if (boss) updateBoss(dt);
+
         for (let i = bullets.length - 1; i >= 0; i -= 1) {
           const bullet = bullets[i];
+          let consumed = false;
+          if (boss && distance(bullet, boss) < bullet.radius + boss.radius * 0.82) {
+            bullets.splice(i, 1);
+            boss.health -= bullet.damage || 1;
+            boss.flash = 0.12;
+            burst(bullet.x, bullet.y, '#ff9a7d', 10, 130);
+            if (boss.health <= 0) {
+              score += 1000;
+              burst(boss.x, boss.y, '#ff6b7a', 60, 320);
+              addFloater(boss.x, boss.y, '+1000', '#ffd166');
+              boss = null;
+              bossDefeated = true;
+              enemyBullets = [];
+              winGame();
+            }
+            consumed = true;
+          }
+          if (consumed) continue;
           for (let j = asteroids.length - 1; j >= 0; j -= 1) {
             const asteroid = asteroids[j];
             if (distance(bullet, asteroid) < bullet.radius + asteroid.radius * 0.82) {
@@ -728,7 +950,7 @@
                 burst(bullet.x, bullet.y, '#ff5b62', 8, 100);
                 addFloater(asteroid.x, asteroid.y - asteroid.radius - 8, 'INDESTRUCTIBLE', '#ff7b7b');
               } else {
-                asteroid.health -= 1;
+                asteroid.health -= bullet.damage || 1;
                 burst(bullet.x, bullet.y, '#d8c7a9', 7, 110);
                 if (asteroid.health <= 0) {
                   score += 40;
@@ -741,10 +963,16 @@
             }
           }
         }
+        if (state !== 'playing') return;
+        if (boss) updateEnemyBullets(dt);
+        if (state !== 'playing') return;
 
         for (let i = stars.length - 1; i >= 0; i -= 1) {
           const star = stars[i];
-          if (distance(ship, star) < ship.radius + star.radius + 12) collectStar(i);
+          if (distance(ship, star) < ship.radius + star.radius + 12) {
+            collectStar(i);
+            if (boss) break;
+          }
         }
 
         if (invulnerability <= 0 && state === 'playing') {
@@ -835,13 +1063,15 @@
         ctx.save();
         ctx.translate(ship.x, ship.y);
         ctx.rotate(ship.tilt);
-        const flame = 15 + Math.sin(gameTime *  32 * 2) * 5;
-        ctx.shadowColor = '#4bdcff';
+        ctx.scale(ship.scale, ship.scale);
+        const palette = shipPalettes[shipTier];
+        const flame = 15 + Math.sin(gameTime * 32 * 2) * 5;
+        ctx.shadowColor = palette.glow;
         ctx.shadowBlur = 20;
         const flameGradient = ctx.createLinearGradient(0, 22, 0, 28 + flame);
         flameGradient.addColorStop(0, '#e9fcff');
-        flameGradient.addColorStop(0.25, '#55dfff');
-        flameGradient.addColorStop(1, 'rgba(50, 105, 255, 0)');
+        flameGradient.addColorStop(0.25, palette.flame);
+        flameGradient.addColorStop(1, palette.flameEnd);
         ctx.fillStyle = flameGradient;
         ctx.beginPath();
         ctx.moveTo(-12, 23);
@@ -852,10 +1082,10 @@
         ctx.shadowBlur = 0;
 
         const wingGradient = ctx.createLinearGradient(-40, 0, 40, 0);
-        wingGradient.addColorStop(0, '#34445b');
-        wingGradient.addColorStop(0.45, '#b7c8d8');
-        wingGradient.addColorStop(0.55, '#e2edf5');
-        wingGradient.addColorStop(1, '#35465e');
+        wingGradient.addColorStop(0, palette.wingDark);
+        wingGradient.addColorStop(0.45, palette.wing);
+        wingGradient.addColorStop(0.55, palette.wingLight);
+        wingGradient.addColorStop(1, palette.wingDark);
         ctx.fillStyle = wingGradient;
         ctx.strokeStyle = '#101c2e';
         ctx.lineWidth = 2;
@@ -872,19 +1102,19 @@
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#1b9ab5';
+        ctx.fillStyle = palette.accent;
         ctx.fillRect(-35, 19, 15, 4);
         ctx.fillRect(20, 19, 15, 4);
-        ctx.fillStyle = '#d5f7ff';
+        ctx.fillStyle = palette.wingLight;
         ctx.fillRect(-33, 19, 8, 1.5);
         ctx.fillRect(25, 19, 8, 1.5);
 
         const bodyGradient = ctx.createLinearGradient(-18, 0, 18, 0);
-        bodyGradient.addColorStop(0, '#526279');
-        bodyGradient.addColorStop(0.28, '#e5edf2');
-        bodyGradient.addColorStop(0.5, '#ffffff');
-        bodyGradient.addColorStop(0.72, '#9aacbc');
-        bodyGradient.addColorStop(1, '#3b4b61');
+        bodyGradient.addColorStop(0, palette.bodyDark);
+        bodyGradient.addColorStop(0.28, palette.body);
+        bodyGradient.addColorStop(0.5, palette.bodyLight);
+        bodyGradient.addColorStop(0.72, palette.bodyMid);
+        bodyGradient.addColorStop(1, palette.bodyDark);
         ctx.fillStyle = bodyGradient;
         ctx.strokeStyle = '#132238';
         ctx.lineWidth = 2;
@@ -899,14 +1129,14 @@
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#263e59';
+        ctx.fillStyle = palette.bodyDark;
         ctx.beginPath();
         ctx.ellipse(0, -13, 10, 15, 0, 0, tau);
         ctx.fill();
         const cockpitGradient = ctx.createLinearGradient(-7, -25, 8, -2);
         cockpitGradient.addColorStop(0, '#d2fbff');
-        cockpitGradient.addColorStop(0.25, '#55d9f2');
-        cockpitGradient.addColorStop(1, '#17627f');
+        cockpitGradient.addColorStop(0.25, palette.glow);
+        cockpitGradient.addColorStop(1, palette.bodyDark);
         ctx.fillStyle = cockpitGradient;
         ctx.beginPath();
         ctx.ellipse(0, -14, 7, 11, 0, 0, tau);
@@ -918,7 +1148,7 @@
         ctx.quadraticCurveTo(-6, -15, -3, -8);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(30,  50, 75, 0.65)';
+        ctx.strokeStyle = palette.panel;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(-12, 8);
@@ -1071,18 +1301,99 @@
         }
       }
 
+      function drawBoss() {
+        if (!boss) return;
+        ctx.save();
+        ctx.translate(boss.x, boss.y);
+        ctx.rotate(Math.sin(gameTime * 1.2) * 0.06);
+        ctx.shadowColor = '#ff4f6d';
+        ctx.shadowBlur = 30;
+        const armor = ctx.createRadialGradient(-22, -28, 4, 0, 0, boss.radius * 1.25);
+        armor.addColorStop(0, '#8792aa');
+        armor.addColorStop(0.35, '#46526d');
+        armor.addColorStop(0.75, '#222a42');
+        armor.addColorStop(1, '#0d1224');
+        ctx.fillStyle = armor;
+        ctx.strokeStyle = '#ff7b8a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < 16; i += 1) {
+          const angle = i / 16 * tau;
+          const radius = boss.radius * (i % 2 === 0 ? 1 : 0.82);
+          const x = Math.cos(angle) * radius;
+          const y = Math.sin(angle) * radius;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(255, 123, 138, 0.55)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, boss.radius * 1.3, boss.radius * 0.55, boss.rotation, 0, tau);
+        ctx.stroke();
+        ctx.fillStyle = '#252d44';
+        ctx.strokeStyle = '#111a2e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(-boss.radius * 0.82, 8, 22, 34, -0.25, 0, tau);
+        ctx.ellipse(boss.radius * 0.82, 8, 22, 34, 0.25, 0, tau);
+        ctx.fill();
+        ctx.stroke();
+        const core = ctx.createRadialGradient(0, 0, 2, 0, 0, 38);
+        core.addColorStop(0, '#fff0d0');
+        core.addColorStop(0.2, '#ff9a7d');
+        core.addColorStop(0.55, '#c72f55');
+        core.addColorStop(1, 'rgba(70, 5, 30, 0)');
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(0, 0, 38, 0, tau);
+        ctx.fill();
+        ctx.strokeStyle = '#ffb06b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-42, -18);
+        ctx.lineTo(-18, -8);
+        ctx.lineTo(0, -22);
+        ctx.lineTo(18, -8);
+        ctx.lineTo(42, -18);
+        ctx.moveTo(-42, 22);
+        ctx.lineTo(-18, 10);
+        ctx.lineTo(0, 24);
+        ctx.lineTo(18, 10);
+        ctx.lineTo(42, 22);
+        ctx.stroke();
+        if (boss.flash > 0) {
+          ctx.globalAlpha = boss.flash * 5;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, boss.radius * 0.85, 0, tau);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       function drawBullets() {
         ctx.save();
-        ctx.shadowColor = '#73d9ff';
         ctx.shadowBlur = 14;
-        ctx.strokeStyle = '#d5fbff';
-        ctx.lineWidth = 3;
         ctx.lineCap = 'round';
         for (const bullet of bullets) {
+          ctx.shadowColor = bullet.color || '#73d9ff';
+          ctx.strokeStyle = bullet.color || '#d5fbff';
+          ctx.lineWidth = bullet.radius ? bullet.radius * 0.65 : 3;
           ctx.beginPath();
           ctx.moveTo(bullet.x, bullet.y + 9);
           ctx.lineTo(bullet.x, bullet.y - 9);
           ctx.stroke();
+        }
+        ctx.shadowColor = '#ff4f6d';
+        ctx.fillStyle = '#ff9a9a';
+        for (const bullet of enemyBullets) {
+          ctx.beginPath();
+          ctx.arc(bullet.x, bullet.y, bullet.radius, 0, tau);
+          ctx.fill();
         }
         ctx.restore();
       }
@@ -1112,6 +1423,7 @@
         drawBackground();
         for (const star of stars) drawStar(star);
         for (const asteroid of asteroids) drawAsteroid(asteroid);
+        if (boss) drawBoss();
         drawBullets();
         drawShip();
         drawEffects();
@@ -1140,7 +1452,7 @@
         if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
         keys.add(key);
         if (key === 'p' || key === 'escape') togglePause();
-        if (key === 'enter' && (state === 'menu' || state === 'gameover')) startGame();
+        if (key === 'enter' && (state === 'menu' || state === 'gameover' || state === 'victory')) startGame();
         if (key === ' ' && state === 'menu') startGame();
       });
       window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
